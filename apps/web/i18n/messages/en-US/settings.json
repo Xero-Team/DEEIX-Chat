@@ -5,6 +5,7 @@
   "chat": "Chat",
   "models": "Models",
   "subscription": "Subscription",
+  "network": "Network",
   "about": "About",
   "navigation": "Settings navigation",
   "aboutPage": {
@@ -60,12 +61,12 @@
       "unsupportedDescription": "Use a desktop browser that supports the Notification API.",
       "deniedTitle": "Notification permission was denied",
       "deniedDescription": "Allow notifications in this site's browser permissions before enabling this option.",
-      "enabledTitle": "Browser notifications enabled",
+      "enabledTitle": "Notifications enabled",
       "enabledDescription": "You will receive a system notification when a reply finishes in the background.",
-      "defaultHelp": "When enabled, the browser notification permission is used to alert you through system notifications.",
+      "defaultHelp": "When enabled, notification permission is requested and you are alerted through system notifications.",
       "unsupportedHelp": "This browser does not support system notifications.",
       "deniedHelp": "Notifications are blocked by the browser. Allow them manually in browser settings.",
-      "grantedHelp": "Browser notifications are enabled. When a model reply finishes, a notification will appear."
+      "grantedHelp": "Notification permission granted. When a model reply finishes, a system notification will appear."
     },
     "appearance": {
       "colorMode": "Color mode",
@@ -363,7 +364,7 @@
     "input": {
       "sectionTitle": "Input and sending",
       "shortcutTitle": "Send shortcut",
-      "shortcutDescription": "This platform uses {shortcut} to submit messages.",
+      "shortcutDescription": "This platform uses {shortcut} to submit messages and to save message edits.",
       "heightTitle": "Input area height",
       "heightDescription": "Controls the maximum height allowed when the input box auto-expands.",
       "height": {
@@ -699,7 +700,6 @@
     "columns": {
       "name": "Name",
       "baseURL": "Base URL",
-      "protocol": "Protocol",
       "models": "Models",
       "status": "Status"
     },
@@ -751,12 +751,10 @@
       "namePlaceholder": "Defaults to the domain",
       "baseURL": "Base URL",
       "baseURLHint": "Public HTTPS only, usually ending in /v1.",
-      "protocol": "Protocol",
       "apiKey": "API key",
       "apiKeyPlaceholder": "Paste your API key",
       "models": "Models",
       "probeFailed": "Couldn’t fetch models",
-      "privacyNote": "API keys are stored encrypted on this site and not shown again.",
       "saveFailed": "Could not save"
     },
     "editDialog": {
@@ -779,7 +777,7 @@
     },
     "selectDialog": {
       "title": "Choose models",
-      "description": "Selected models can be used in chats.",
+      "description": "Choose the models to use. Protocols are detected from the model name.",
       "placeholder": "Choose models",
       "all": "All",
       "selected": "Selected",
@@ -789,7 +787,9 @@
       "loading": "Fetching models",
       "refresh": "Fetch again",
       "empty": "No matching models",
-      "emptySelected": "No models selected"
+      "emptySelected": "No models selected",
+      "protocolColumn": "Protocol",
+      "protocolFor": "Protocol for {model}"
     },
     "importLink": {
       "open": "Import link",
@@ -810,7 +810,11 @@
         "name": "Name"
       },
       "protocolAuto": "Auto-detect",
-      "copied": "Copied"
+      "copied": "Copied",
+      "linkHintMultiple": "With several services, fill in the base URL and API key for each.",
+      "entryTitle": "Service {index}",
+      "addEntry": "Add service",
+      "removeEntry": "Remove {title}"
     }
   },
   "importPage": {
@@ -843,7 +847,31 @@
       "missing_key": "Missing API key.",
       "invalid_key": "Invalid API key format.",
       "invalid_protocol": "Unsupported API protocol.",
-      "invalid_name": "Invalid name."
+      "invalid_name": "Invalid name.",
+      "entry": "Service {entry}: {reason}",
+      "too_many_entries": "The link has too many services.",
+      "duplicate_entry": "The link repeats the same address and API key."
+    },
+    "titleMultiple": "Import {count} providers",
+    "warningMultiple": "Conversations will be sent to the addresses below. Only import links you trust.",
+    "slotsLeft": "You can add {count} more; the rest won't be imported.",
+    "importAll": "Import all",
+    "done": "Done",
+    "batchDone": "Imported {count} providers",
+    "status": {
+      "pending": "Ready to import",
+      "probing": "Fetching models",
+      "saving": "Saving",
+      "throttled": "Too many requests; continuing in {seconds}s",
+      "imported": "Imported · {count} models",
+      "needsSelection": "{count} models; choose which to enable",
+      "noModels": "No models found",
+      "overLimit": "Over the provider limit",
+      "existing": "Already added as “{name}”"
+    },
+    "actions": {
+      "selectModels": "Choose models",
+      "retry": "Retry"
     }
   }
 }

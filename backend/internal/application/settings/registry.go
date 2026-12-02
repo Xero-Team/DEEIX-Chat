@@ -169,7 +169,7 @@ var settingSpecs = []settingSpec{
 		Validate: boolValue(), Apply: applyField(func(c *config.Config) *bool { return &c.PersonalProvidersEnabled }, toBool)},
 	{Namespace: "personal_provider", Key: "max_per_user", ValueType: "int", Default: strconv.Itoa(config.DefaultPersonalProvidersMaxPerUser), Description: "每个用户最多可添加的模型服务数",
 		Validate: intRange(1, config.MaxPersonalProvidersMaxPerUser), Apply: applyField(func(c *config.Config) *int { return &c.PersonalProvidersMaxPerUser }, toInt)},
-	{Namespace: "personal_provider", Key: "blocked_hosts", ValueType: "string", Default: "", Description: "域名黑名单，逗号或换行分隔；同时匹配其子域名。内网、回环与云元数据地址始终禁止，无需在此配置",
+	{Namespace: "personal_provider", Key: "blocked_hosts", ValueType: "string", Default: "", Description: "域名黑名单，逗号或换行分隔；精确匹配域名，*.example.com 匹配其子域名。内网、回环与云元数据地址始终禁止，无需在此配置",
 		Validate: validateHostList, Apply: applyField(func(c *config.Config) *string { return &c.PersonalProvidersBlockedHosts }, trimmedText)},
 
 	// 桌面端下载入口配置：仅影响网页端用户菜单入口，桌面端内始终不展示。
@@ -193,7 +193,7 @@ var settingSpecs = []settingSpec{
 		Validate: boolValue(), Apply: applyField(func(c *config.Config) *bool { return &c.FileFullContextLimitEnabled }, toBool)},
 	{Namespace: "file", Key: "file_full_context_max_bytes", ValueType: "int", Default: strconv.FormatInt(config.DefaultFileFullContextMaxBytes, 10), Description: "文本文件全文注入最大大小（管理页面按 MB 输入，内部以字节保存，默认2MB），留空或0表示不限制",
 		Validate: optionalInt64Min(0), Apply: applyField(func(c *config.Config) *int64 { return &c.FileFullContextMaxBytes }, toOptionalInt64)},
-	{Namespace: "file", Key: "full_context_max_tokens", ValueType: "int", Default: "65536", Description: "全文注入最大token预算，留空或0表示不限制",
+	{Namespace: "file", Key: "full_context_max_tokens", ValueType: "int", Default: "", Description: "单个文件全文发送给模型的最大 Token 数；系统还会按当前模型上下文大小自动限制（约 70%），两者取较小值，留空或0表示只按模型自动限制",
 		Validate: optionalIntZeroOrRange(128, 1000000), Apply: applyField(func(c *config.Config) *int { return &c.FileFullContextMaxTokens }, toOptionalInt)},
 	{Namespace: "file", Key: "image_max_bytes", ValueType: "int", Default: "", Description: "图片单文件大小上限（管理页面按 MB 输入，内部以字节保存），留空则回退默认附件大小上限",
 		Validate: optionalInt64Min(1), Apply: applyField(func(c *config.Config) *int64 { return &c.FileImageMaxBytes }, toOptionalInt64)},

@@ -324,7 +324,7 @@ type PublicSharedMessageResponse struct {
 	CacheWriteTokens int64  `json:"cacheWriteTokens"`
 	ReasoningTokens  int64  `json:"reasoningTokens"`
 	// ReasoningEffort 是生成该消息时生效的规范推理档位；模型无推理能力时为 null。
-	ReasoningEffort   *string                      `json:"reasoningEffort" enums:"none,minimal,low,medium,high,xhigh,max" extensions:"x-nullable,!x-omitempty"`
+	ReasoningEffort   *string                      `json:"reasoningEffort" enums:"none,minimal,low,medium,high,xhigh,max,ultra" extensions:"x-nullable,!x-omitempty"`
 	LatencyMS         int64                        `json:"latencyMS"`
 	Status            string                       `json:"status"`
 	ErrorCode         string                       `json:"errorCode"`
@@ -485,7 +485,7 @@ func toFileObjectResponse(item *model.FileObject, capability appembedding.FileVe
 		ProcessingStatus:       item.ProcessingStatus,
 		ProcessingReady:        item.ProcessingReady,
 		ProcessingErrorCode:    item.ProcessingErrorCode,
-		ProcessingErrorMessage: appprocessing.HumanizeFileProcessingError(item.FileCategory, item.ProcessingErrorCode, item.ProcessingErrorMessage),
+		ProcessingErrorMessage: appprocessing.ResolveFileProcessingErrorMessage(item.FileCategory, item.ProcessingStatus, item.ProcessingErrorCode, item.ProcessingErrorMessage),
 		ExtractStatus:          item.ExtractStatus,
 		EmbedStatus:            item.EmbedStatus,
 		EmbedError:             item.EmbedError,
@@ -633,6 +633,13 @@ type MessageProcessTraceResponse struct {
 	UpstreamThink *MessageTraceBlockResponse  `json:"upstreamThink,omitempty"`
 	PromptTrace   *MessagePromptTraceResponse `json:"promptTrace,omitempty"`
 	Events        []MessageTraceEventResponse `json:"events,omitempty"`
+	// DetailOmitted 为 true 时是消息列表的摘要：思考只保留开头、工具调用不含完整输入输出，完整轨迹通过 GET /messages/{id}/trace 获取。
+	DetailOmitted bool `json:"detailOmitted,omitempty"`
+}
+
+// MessageProcessTraceDetailResponse 单条消息的完整处理轨迹；消息没有轨迹时 processTrace 为 null。
+type MessageProcessTraceDetailResponse struct {
+	ProcessTrace *MessageProcessTraceResponse `json:"processTrace" extensions:"x-nullable,!x-omitempty"`
 }
 
 type MessageBillingCostResponse struct {
@@ -655,6 +662,7 @@ func toMessageProcessTraceResponse(trace *model.MessageProcessTrace) *MessagePro
 		UpstreamThink: toTraceBlockResponse(trace.UpstreamThink),
 		PromptTrace:   toPromptTraceResponse(trace.PromptTrace),
 		Events:        toTraceEventResponses(trace.Events),
+		DetailOmitted: trace.DetailOmitted,
 	}
 }
 
@@ -860,28 +868,33 @@ type MessageResponse struct {
 	CacheWriteTokens int64  `json:"cacheWriteTokens"`
 	ReasoningTokens  int64  `json:"reasoningTokens"`
 	// ReasoningEffort 是生成该消息时生效的规范推理档位；模型无推理能力时为 null。
-	ReasoningEffort   *string                          `json:"reasoningEffort" enums:"none,minimal,low,medium,high,xhigh,max" extensions:"x-nullable,!x-omitempty"`
-	LatencyMS         int64                            `json:"latencyMS"`
-	Status            string                           `json:"status"`
-	ErrorCode         string                           `json:"errorCode"`
-	ErrorMessage      string                           `json:"errorMessage"`
-	Attachments       string                           `json:"attachments"`
-	PlatformModelName string                           `json:"platformModelName"`
-	UpstreamModelName string                           `json:"upstreamModelName"`
-	ModelVendor       string                           `json:"modelVendor"`
-	ModelIcon         string                           `json:"modelIcon"`
-	ParentPublicID    string                           `json:"parentPublicID"`
-	SourcePublicID    string                           `json:"sourcePublicID"`
-	MyFeedback        string                           `json:"myFeedback"`
-	ThumbsUpCount     int64                            `json:"thumbsUpCount"`
-	ThumbsDownCount   int64                            `json:"thumbsDownCount"`
-	BillingCost       *MessageBillingCostResponse      `json:"billingCost,omitempty"`
-	KnowledgeSources  []MessageKnowledgeSourceResponse `json:"knowledgeSources,omitempty"`
-	ProcessTrace      *MessageProcessTraceResponse     `json:"processTrace,omitempty"`
-	Moderation        *MessageModerationResponse       `json:"moderation,omitempty"`
-	EditedAt          *time.Time                       `json:"editedAt" extensions:"x-nullable,!x-omitempty"`
-	CreatedAt         time.Time                        `json:"createdAt"`
-	UpdatedAt         time.Time                        `json:"updatedAt"`
+	ReasoningEffort *string `json:"reasoningEffort" enums:"none,minimal,low,medium,high,xhigh,max,ultra" extensions:"x-nullable,!x-omitempty"`
+	LatencyMS       int64   `json:"latencyMS"`
+	Status          string  `json:"status"`
+	ErrorCode       string  `json:"errorCode"`
+	ErrorMessage    string  `json:"errorMessage"`
+	// ErrorRequestID 是失败助手消息（status 为 error / interrupted）对应生成请求的 requestId，
+	// 即用户可见的“错误 ID”，管理员凭它检索访问日志；其他消息为空串。
+	ErrorRequestID    string `json:"errorRequestID"`
+	Attachments       string `json:"attachments"`
+	PlatformModelName string `json:"platformModelName"`
+	UpstreamModelName string `json:"upstreamModelName"`
+	ModelVendor       string `json:"modelVendor"`
+	ModelIcon         string `json:"modelIcon"`
+	ParentPublicID    string `json:"parentPublicID"`
+	SourcePublicID    string `json:"sourcePublicID"`
+	MyFeedback        string `json:"myFeedback"`
+	ThumbsUpCount     int64  `json:"thumbsUpCount"`
+	ThumbsDownCount   int64  `json:"thumbsDownCount"`
+	// UIState 是交互式组件块已保存的状态快照，键为块 id、值为该块的差量状态；没有状态时省略。
+	UIState          map[string]json.RawMessage       `json:"uiState,omitempty" swaggertype:"object"`
+	BillingCost      *MessageBillingCostResponse      `json:"billingCost,omitempty"`
+	KnowledgeSources []MessageKnowledgeSourceResponse `json:"knowledgeSources,omitempty"`
+	ProcessTrace     *MessageProcessTraceResponse     `json:"processTrace,omitempty"`
+	Moderation       *MessageModerationResponse       `json:"moderation,omitempty"`
+	EditedAt         *time.Time                       `json:"editedAt" extensions:"x-nullable,!x-omitempty"`
+	CreatedAt        time.Time                        `json:"createdAt"`
+	UpdatedAt        time.Time                        `json:"updatedAt"`
 }
 
 // MessageModerationResponse 向客户端暴露软审核状态。
@@ -1090,11 +1103,13 @@ func toMessageResponseWithRunAndFallback(m model.Message, run model.Run, fallbac
 	attachments := m.Attachments
 	knowledgeSources := m.KnowledgeSources
 	processTrace := m.ProcessTrace
+	uiState := m.UIState
 	if strings.EqualFold(strings.TrimSpace(m.Status), "blocked") && m.Role == "assistant" {
 		content = ""
 		attachments = "[]"
 		knowledgeSources = nil
 		processTrace = nil
+		uiState = nil
 	}
 	return MessageResponse{
 		ID:                m.ID,
@@ -1119,6 +1134,7 @@ func toMessageResponseWithRunAndFallback(m model.Message, run model.Run, fallbac
 		Status:            m.Status,
 		ErrorCode:         m.ErrorCode,
 		ErrorMessage:      m.ErrorMessage,
+		ErrorRequestID:    messageErrorRequestID(m, run.RequestID),
 		Attachments:       attachments,
 		PlatformModelName: platformModelName,
 		UpstreamModelName: strings.TrimSpace(run.UpstreamModelName),
@@ -1127,6 +1143,7 @@ func toMessageResponseWithRunAndFallback(m model.Message, run model.Run, fallbac
 		ParentPublicID:    m.ParentPublicID,
 		SourcePublicID:    m.SourcePublicID,
 		MyFeedback:        m.MyFeedback,
+		UIState:           appconversation.MergedMessageUIState(uiState),
 		ThumbsUpCount:     m.ThumbsUpCount,
 		ThumbsDownCount:   m.ThumbsDownCount,
 		BillingCost:       toMessageBillingCostResponse(m),
@@ -1136,6 +1153,20 @@ func toMessageResponseWithRunAndFallback(m model.Message, run model.Run, fallbac
 		EditedAt:          m.EditedAt,
 		CreatedAt:         m.CreatedAt,
 		UpdatedAt:         m.UpdatedAt,
+	}
+}
+
+// messageErrorRequestID 只为失败的助手消息返回其生成请求的 requestId。
+// 成功、取消（用户主动）、拦截（有独立审核事件编号）的消息不需要排障凭证，返回空串。
+func messageErrorRequestID(m model.Message, requestID string) string {
+	if m.Role != "assistant" {
+		return ""
+	}
+	switch strings.ToLower(strings.TrimSpace(m.Status)) {
+	case "error", "interrupted":
+		return strings.TrimSpace(requestID)
+	default:
+		return ""
 	}
 }
 
@@ -1256,8 +1287,10 @@ type ActiveMessageGenerationEventResponse struct {
 	ConversationPublicID string                            `json:"conversationPublicID,omitempty"`
 }
 
-func toSendMessageResponse(r *appconversation.SendMessageResult) SendMessageResponse {
+// toSendMessageResponse 组装本次发送的结果；requestID 是当前请求的 ID，本次生成的 run 正是由它创建。
+func toSendMessageResponse(r *appconversation.SendMessageResult, requestID string) SendMessageResponse {
 	run := model.Run{
+		RequestID:         requestID,
 		PlatformModelName: r.PlatformModelName,
 		UpstreamModelName: r.UpstreamModelName,
 	}
@@ -1277,6 +1310,13 @@ type MessageFeedbackResponse struct {
 	MyFeedback      string `json:"myFeedback"`
 	ThumbsUpCount   int64  `json:"thumbsUpCount"`
 	ThumbsDownCount int64  `json:"thumbsDownCount"`
+}
+
+// MessageUIStateResponse 消息组件状态写入结果。
+type MessageUIStateResponse struct {
+	MessageID       uint                       `json:"messageID"`
+	MessagePublicID string                     `json:"messagePublicID"`
+	UIState         map[string]json.RawMessage `json:"uiState" swaggertype:"object"`
 }
 
 func toMessageFeedbackResponse(r *appconversation.MessageFeedbackResult) MessageFeedbackResponse {
@@ -1316,7 +1356,7 @@ type RunResponse struct {
 	CacheWriteTokens   int64  `json:"cacheWriteTokens"`
 	ReasoningTokens    int64  `json:"reasoningTokens"`
 	// ReasoningEffort 是本次运行生效的规范推理档位；模型无推理能力时为 null。
-	ReasoningEffort     *string    `json:"reasoningEffort" enums:"none,minimal,low,medium,high,xhigh,max" extensions:"x-nullable,!x-omitempty"`
+	ReasoningEffort     *string    `json:"reasoningEffort" enums:"none,minimal,low,medium,high,xhigh,max,ultra" extensions:"x-nullable,!x-omitempty"`
 	ToolCallsCount      int        `json:"toolCallsCount"`
 	FirstTokenLatencyMS int64      `json:"firstTokenLatencyMS"`
 	TotalLatencyMS      int64      `json:"totalLatencyMS"`
@@ -1438,7 +1478,7 @@ func toFileProcessingStatusResponse(d *appprocessing.FileProcessingStatusDTO) Fi
 		RAGReady:            d.RAGReady,
 		RAGReason:           d.RAGReason,
 		ErrorCode:           d.ErrorCode,
-		ErrorMessage:        appprocessing.HumanizeFileProcessingError(d.FileCategory, d.ErrorCode, d.ErrorMessage),
+		ErrorMessage:        d.ErrorMessage,
 		ExtractChars:        d.ExtractChars,
 		ExtractPages:        d.ExtractPages,
 		ChunkCount:          d.ChunkCount,
@@ -1643,6 +1683,18 @@ type MessageResponseDoc struct {
 type MessageFeedbackResponseDoc struct {
 	ErrorMsg string                  `json:"errorMsg"`
 	Data     MessageFeedbackResponse `json:"data"`
+}
+
+// MessageProcessTraceDetailResponseDoc 消息处理轨迹响应文档。
+type MessageProcessTraceDetailResponseDoc struct {
+	ErrorMsg string                            `json:"errorMsg"`
+	Data     MessageProcessTraceDetailResponse `json:"data"`
+}
+
+// MessageUIStateResponseDoc 保存消息组件状态响应文档。
+type MessageUIStateResponseDoc struct {
+	ErrorMsg string                 `json:"errorMsg"`
+	Data     MessageUIStateResponse `json:"data"`
 }
 
 // ConversationRunListResponseDoc 运行日志分页响应文档。

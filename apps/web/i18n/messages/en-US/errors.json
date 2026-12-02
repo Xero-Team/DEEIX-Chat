@@ -178,6 +178,7 @@
     "originForbidden": "This origin is not allowed."
   },
   "embedding": {
+    "reindexInProgress": "An index rebuild is already running. Try again later.",
     "serviceNotConfigured": "Enable and configure the embedding service first.",
     "serviceUnavailable": "Embedding service is unavailable.",
     "submitFailed": "Failed to submit vectorization jobs. Please try again later.",
@@ -312,6 +313,8 @@
     "invalidContent": "Invalid message content.",
     "invalidFeedback": "Invalid message feedback.",
     "invalidId": "Invalid message ID.",
+    "invalidUiState": "The component state is invalid or too large.",
+    "uiStateTargetInvalid": "Component state cannot be saved for this message right now.",
     "multipleImageProcessors": "Select only one image attachment processor.",
     "notFound": "Message not found.",
     "tooManyFiles": "Too many files in one message.",
@@ -343,7 +346,7 @@
     "webhookNotConfigured": "Payment webhook is not configured."
   },
   "quota": {
-    "exceeded": "Quota exceeded."
+    "exceeded": "Storage is full. Delete unused files in Files."
   },
   "rateLimit": {
     "authenticationExceeded": "Too many authentication attempts. Try again later.",
@@ -561,6 +564,7 @@
     "blockedHost": "This address is not allowed.",
     "invalidApiKey": "Invalid API key format.",
     "invalidModels": "Invalid model selection.",
+    "invalidModelProtocol": "This model does not support the selected protocol.",
     "invalidIcon": "Invalid icon.",
     "suspended": "This provider is blocked by an administrator.",
     "upstreamRejected": "The provider rejected the request. Check the API key.",

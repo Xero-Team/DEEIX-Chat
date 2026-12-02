@@ -62,6 +62,10 @@ func (r *settingsSeedRepo) Delete(_ context.Context, namespace string, key strin
 	return nil
 }
 
+func (r *settingsSeedRepo) RemoveDuplicates(context.Context, []uint) error {
+	return nil
+}
+
 func TestSeedMigratesLegacyDefaultAllowedMIMETypes(t *testing.T) {
 	for _, legacy := range legacyDefaultAllowedMIMETypes {
 		repo := newSettingsSeedRepo(domainsettings.SystemSetting{
@@ -185,6 +189,41 @@ func TestSeedKeepsExistingFullContextMaxBytes(t *testing.T) {
 	}
 	if got := repo.items["file:file_full_context_max_bytes"].Value; got != existingValue {
 		t.Fatalf("expected existing full-context size to remain %q, got %q", existingValue, got)
+	}
+}
+
+func TestSeedMigratesLegacyFullContextMaxTokensToModelBudget(t *testing.T) {
+	repo := newSettingsSeedRepo(domainsettings.SystemSetting{
+		Namespace: "file",
+		Key:       "full_context_max_tokens",
+		Value:     legacyDefaultFullContextMaxTokens,
+		ValueType: "int",
+	})
+	service := NewService(repo, nil)
+
+	if err := service.Seed(context.Background()); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+	if got := repo.items["file:full_context_max_tokens"].Value; got != "" {
+		t.Fatalf("expected legacy fixed token cap to be cleared, got %q", got)
+	}
+}
+
+func TestSeedKeepsCustomFullContextMaxTokens(t *testing.T) {
+	const customValue = "200000"
+	repo := newSettingsSeedRepo(domainsettings.SystemSetting{
+		Namespace: "file",
+		Key:       "full_context_max_tokens",
+		Value:     customValue,
+		ValueType: "int",
+	})
+	service := NewService(repo, nil)
+
+	if err := service.Seed(context.Background()); err != nil {
+		t.Fatalf("seed settings: %v", err)
+	}
+	if got := repo.items["file:full_context_max_tokens"].Value; got != customValue {
+		t.Fatalf("expected custom token cap to remain %q, got %q", customValue, got)
 	}
 }
 

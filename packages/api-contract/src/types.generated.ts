@@ -601,6 +601,8 @@ export interface Capabilities {
   billingGating: boolean;
   /** ContentModeration 内容审核。 */
   contentModeration: boolean;
+  /** DesktopDownload 向网页端用户推荐下载桌面端；只监听回环的服务器只会被桌面端自己连接。 */
+  desktopDownload: boolean;
   /** IdentityProviders 第三方登录与身份绑定。 */
   identityProviders: boolean;
   /** MultiUser 存在多个账号：账号管理、权限组。 */
@@ -1327,7 +1329,7 @@ export interface CreatePersonalProviderRequest {
    */
   icon?: string;
   /** @maxItems 200 */
-  models: string[];
+  models: PersonalProviderModelRequest[];
   /** @maxLength 64 */
   name?: string;
   /** @maxLength 64 */
@@ -1589,14 +1591,23 @@ export interface EmailVerificationStartResponseDoc {
 }
 
 export interface EmbeddingIndexStatusResponse {
+  /** ActiveCount 是 PendingCount 中仍在正常排队或执行的任务数。 */
+  activeCount: number;
   /** EmptyCount 是提取完成但无文本的文件数；这些文件不参与自动重建。 */
   emptyCount: number;
   failedCount: number;
   modelSignature: string;
   needsReindex: boolean;
+  /** PendingCount 是尚未索引的可向量化文件与排队、执行中的任务之和。 */
   pendingCount: number;
   readyCount: number;
+  /** ReindexRunning 表示补建任务仍在后台执行；多实例部署时只反映处理本次请求的实例。 */
+  reindexRunning: boolean;
   staleCount: number;
+  /** StalledCount 是 PendingCount 中排队或执行超过停滞阈值、可以重新提交的任务数。 */
+  stalledCount: number;
+  /** UnsupportedCount 是当前配置下类型无法向量化的文件数，不计入待处理。 */
+  unsupportedCount: number;
 }
 
 export interface EmbeddingIndexStatusResponseDoc {
@@ -1614,12 +1625,91 @@ export interface EmbeddingReindexResponseDoc {
   errorMsg: string;
 }
 
+export interface EmbeddingTaskListResponseDoc {
+  data: {
+    results: EmbeddingTaskResponse[];
+    total: number;
+  };
+  errorMsg: string;
+}
+
+export interface EmbeddingTaskResponse {
+  /** EmbedError 是失败原因：处理流水线失败时取处理错误，否则取向量化错误。 */
+  embedError: string;
+  /** EmbedStatus 取值 none、queued、processing、failed、stale、empty。 */
+  embedStatus: string;
+  fileID: string;
+  fileName: string;
+  mimeType: string;
+  retryBlockedReason: string;
+  /** Retryable 为 false 时 RetryBlockedReason 说明原因，取值与向量化提交的 skipped.reason 一致。 */
+  retryable: boolean;
+  sizeBytes: number;
+  /** Stalled 表示排队或执行超过停滞阈值，重试会重新投递任务。 */
+  stalled: boolean;
+  updatedAt: string;
+  userID: number;
+  userLabel: string;
+}
+
+export interface EmbeddingTaskRetryRequest {
+  /**
+   * @maxItems 100
+   * @minItems 1
+   */
+  fileIDs: string[];
+}
+
+export interface EmbeddingTaskRetryResponse {
+  skipped: EmbeddingTaskSkipResponse[];
+  submittedFileIDs: string[];
+}
+
+export interface EmbeddingTaskRetryResponseDoc {
+  data: EmbeddingTaskRetryResponse;
+  errorMsg: string;
+}
+
+export interface EmbeddingTaskSkipResponse {
+  fileID: string;
+  reason: string;
+}
+
 export interface Envelope {
   data: any;
   details?: any;
   errorCode?: string;
   errorMsg: string;
   requestId?: string;
+}
+
+export interface ErrorLogListResponseDoc {
+  data: {
+    results: ErrorLogResponse[];
+    total: number;
+  };
+  errorMsg: string;
+}
+
+export interface ErrorLogResponse {
+  cause: string;
+  clientIP: string;
+  createdAt: string;
+  detail: string;
+  errorCode: string;
+  id: number;
+  latencyMS: number;
+  method: string;
+  path: string;
+  requestID: string;
+  route: string;
+  statusCode: number;
+  traceID: string;
+  userAgent: string;
+  userDisplayName: string;
+  userID: number;
+  userLabel: string;
+  userUsername: string;
 }
 
 export interface FeaturePolicyResponse {
@@ -2249,7 +2339,18 @@ export interface MessageModerationResponse {
   state?: string;
 }
 
+export interface MessageProcessTraceDetailResponse {
+  processTrace: MessageProcessTraceResponse | null;
+}
+
+export interface MessageProcessTraceDetailResponseDoc {
+  data: MessageProcessTraceDetailResponse;
+  errorMsg: string;
+}
+
 export interface MessageProcessTraceResponse {
+  /** DetailOmitted 为 true 时是消息列表的摘要：思考只保留开头、工具调用不含完整输入输出，完整轨迹通过 GET /messages/{id}/trace 获取。 */
+  detailOmitted?: boolean;
   enabled: boolean;
   events?: MessageTraceEventResponse[];
   process?: MessageTraceBlockResponse;
@@ -2302,6 +2403,11 @@ export interface MessageResponse {
   editedAt: string | null;
   errorCode: string;
   errorMessage: string;
+  /**
+   * ErrorRequestID 是失败助手消息（status 为 error / interrupted）对应生成请求的 requestId，
+   * 即用户可见的“错误 ID”，管理员凭它检索访问日志；其他消息为空串。
+   */
+  errorRequestID: string;
   id: number;
   inputTokens: number;
   knowledgeSources?: MessageKnowledgeSourceResponse[];
@@ -2325,6 +2431,7 @@ export interface MessageResponse {
     | "high"
     | "xhigh"
     | "max"
+    | "ultra"
     | null;
   reasoningTokens: number;
   role: string;
@@ -2335,6 +2442,8 @@ export interface MessageResponse {
   thumbsDownCount: number;
   thumbsUpCount: number;
   tokenUsage: number;
+  /** UIState 是交互式组件块已保存的状态快照，键为块 id、值为该块的差量状态；没有状态时省略。 */
+  uiState?: object;
   updatedAt: string;
   upstreamModelName: string;
   userID: number;
@@ -2376,9 +2485,44 @@ export interface MessageTraceEventResponse {
   updatedAt: string;
 }
 
+export interface MessageUIStateInputRequest {
+  /** @maxLength 128 */
+  blockID: string;
+  /**
+   * MessagePublicID 是组件所在 assistant 消息的 public_id。
+   * @maxLength 64
+   */
+  messagePublicID: string;
+  state?: object;
+  /**
+   * Title 是组件标题，帮助模型对应到具体组件；超过 40 个字符的部分被截断。
+   * @maxLength 200
+   */
+  title?: string;
+}
+
+export interface MessageUIStateResponse {
+  messageID: number;
+  messagePublicID: string;
+  uiState: object;
+}
+
+export interface MessageUIStateResponseDoc {
+  data: MessageUIStateResponse;
+  errorMsg: string;
+}
+
 export interface ModelCatalogReasoningResponse {
   /** Default 为未显式选择时使用的档位。 */
-  default: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+  default:
+    | "none"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "ultra";
   format:
     | "openai"
     | "anthropic_effort"
@@ -2388,7 +2532,16 @@ export interface ModelCatalogReasoningResponse {
     | "qwen"
     | "toggle";
   /** Levels 为可选规范档位，按由低到高排列。 */
-  levels: ("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
+  levels: (
+    | "none"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "ultra"
+  )[];
   /** Source 为 inferred（由旧版思考参数推断）或 catalog（models.dev 目录）。 */
   source: "inferred" | "catalog";
 }
@@ -2648,7 +2801,16 @@ export interface ModelReasoningTemplateResponse {
     | "qwen"
     | "toggle";
   /** Levels 为该格式可声明的规范档位，按由低到高排列。 */
-  levels: ("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
+  levels: (
+    | "none"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "ultra"
+  )[];
 }
 
 export interface ModelResponse {
@@ -3130,7 +3292,9 @@ export interface PersonalProviderAccessResponse {
   enabled: boolean;
   /** MaxPerUser 是每个用户最多可添加的服务数。 */
   maxPerUser: number;
-  /** Protocols 是可选的调用协议。 */
+  /** ModelProtocols 是单个模型可选的调用协议，包含图片与视频协议。 */
+  modelProtocols: string[];
+  /** Protocols 是服务可选的接口协议（用于拉取模型目录，也是对话模型的默认协议）。 */
   protocols: string[];
 }
 
@@ -3146,6 +3310,11 @@ export interface PersonalProviderAffectedResponse {
 export interface PersonalProviderAffectedResponseDoc {
   data: PersonalProviderAffectedResponse;
   errorMsg: string;
+}
+
+export interface PersonalProviderAvailableModelResponse {
+  name: string;
+  suggestedProtocols: string[];
 }
 
 export interface PersonalProviderDataResponse {
@@ -3170,8 +3339,21 @@ export interface PersonalProviderListResponseDoc {
   errorMsg: string;
 }
 
+export interface PersonalProviderModelRequest {
+  /** @maxLength 200 */
+  name: string;
+  /** @maxItems 2 */
+  protocols?: string[];
+}
+
+export interface PersonalProviderModelResponse {
+  name: string;
+  /** Protocols 是单个协议，或同一媒体模型配套的一组协议（如图片生成 + 图片编辑）。 */
+  protocols: string[];
+}
+
 export interface PersonalProviderModelsResponse {
-  models: string[];
+  models: PersonalProviderAvailableModelResponse[];
 }
 
 export interface PersonalProviderModelsResponseDoc {
@@ -3199,7 +3381,7 @@ export interface PersonalProviderResponse {
   lastCheckedAt: string | null;
   /** LastError 是最近一次检测失败的错误码；为空表示最近一次检测成功。 */
   lastError: string;
-  models: string[];
+  models: PersonalProviderModelResponse[];
   name: string;
   protocol: string;
   source: "manual" | "link";
@@ -3411,9 +3593,26 @@ export interface PublicModelReasoningResponse {
   /** ControlPath 为推断来源的原生参数路径（高级参数面板需隐藏该控件）；显式声明时为 null。 */
   controlPath: string | null;
   /** Default 为未显式选择时使用的档位。 */
-  default: "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+  default:
+    | "none"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "ultra";
   /** Levels 为可选规范档位，按由低到高排列。 */
-  levels: ("none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max")[];
+  levels: (
+    | "none"
+    | "minimal"
+    | "low"
+    | "medium"
+    | "high"
+    | "xhigh"
+    | "max"
+    | "ultra"
+  )[];
   /** Locked 为 true 时档位被管理员锁定为 default，客户端传入的档位不生效。 */
   locked: boolean;
   /** Source 为能力来源。catalog 表示由 models.dev 目录自动识别：未显式选择档位时不下发推理参数，由上游决定默认行为。 */
@@ -3517,6 +3716,7 @@ export interface PublicSharedMessageResponse {
     | "high"
     | "xhigh"
     | "max"
+    | "ultra"
     | null;
   reasoningTokens: number;
   role: string;
@@ -3790,6 +3990,7 @@ export interface RunResponse {
     | "high"
     | "xhigh"
     | "max"
+    | "ultra"
     | null;
   reasoningTokens: number;
   requestID: string;
@@ -3838,10 +4039,23 @@ export interface SendMessageRequest {
   /** @maxLength 32 */
   sourceMessagePublicID?: string;
   /**
+   * UIBlockVersion 是客户端能渲染的 deeix-ui 块格式版本：缺省或 1 只用静态组件，2 允许可交互块（state、computed、原语）。
+   * @min 1
+   * @max 2
+   */
+  uiBlockVersion?: number;
+  /**
    * UIComponentIDs 是本次会话勾选的交互式组件；后端据此注入组件目录提示词，不可见的 ID 被忽略。
    * @maxItems 32
    */
   uiComponentIDs?: number[];
+  /**
+   * UIStates 是用户在当前分支的交互式组件里设定的状态（只含与初始值不同的键），作为本轮上下文发给模型，不落库。
+   * 条数与字段长度超过这里声明的上限时按请求体不合法拒绝；除此之外，不在当前分支上的消息、
+   * 状态内容不合法或超出注入预算的条目只是被忽略，不会让发送失败。
+   * @maxItems 32
+   */
+  uiStates?: MessageUIStateInputRequest[];
 }
 
 export interface SendMessageResponse {
@@ -3927,6 +4141,14 @@ export interface SetGroupUsersRequest {
 
 export interface SetMessageFeedbackRequest {
   feedback?: "up" | "down";
+}
+
+export interface SetMessageUIStateRequest {
+  /**
+   * Blocks 以组件块 id 为键、该块的状态对象为值（只含与初始值不同的键）。
+   * 出现的块整块替换；值为 null 或空对象表示清除该块；没出现的块保持不变。
+   */
+  blocks: object;
 }
 
 export interface SetModelPermissionGroupsRequest {
@@ -4164,10 +4386,34 @@ export interface TemporaryChatMessageRequest {
   /** @maxItems 128 */
   skillIDs?: number[];
   /**
+   * UIBlockVersion 语义同 SendMessageRequest.uiBlockVersion。
+   * @min 1
+   * @max 2
+   */
+  uiBlockVersion?: number;
+  /**
    * UIComponentIDs 是本次会话勾选的交互式组件。
    * @maxItems 32
    */
   uiComponentIDs?: number[];
+  /**
+   * UIStates 是用户在本次临时对话的交互式组件里设定的状态；语义同 SendMessageRequest.uiStates。
+   * @maxItems 32
+   */
+  uiStates?: TemporaryChatUIStateRequest[];
+}
+
+export interface TemporaryChatUIStateRequest {
+  /** @maxLength 128 */
+  blockID: string;
+  /**
+   * @min 0
+   * @max 99
+   */
+  messageIndex: number;
+  state?: object;
+  /** @maxLength 200 */
+  title?: string;
 }
 
 export interface ToolListResponse {
@@ -4504,7 +4750,7 @@ export interface UpdatePersonalProviderRequest {
    */
   icon?: string;
   /** @maxItems 200 */
-  models?: string[];
+  models?: PersonalProviderModelRequest[];
   /** @maxLength 64 */
   name?: string;
 }
@@ -5957,6 +6203,43 @@ export namespace Admin {
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = string;
+  }
+
+  /**
+   * @description 分页查看失败请求（5xx 与以错误结束的流式请求）的原始原因；按错误 ID（request_id）精确检索
+   * @tags admin
+   * @name ErrorLogsList
+   * @summary 管理员查询错误日志
+   * @request GET:/admin/error-logs
+   * @secure
+   */
+  export namespace ErrorLogsList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 创建时间起点(RFC3339) */
+      created_from?: string;
+      /** 创建时间终点(RFC3339) */
+      created_to?: string;
+      /** 对外错误码 */
+      error_code?: string;
+      /** 页码（从 1 开始，默认 1） */
+      page?: number;
+      /** 每页数量（1-1000，默认 20） */
+      page_size?: number;
+      /** 搜索关键词：错误 ID / 追踪 ID 精确匹配，路由、路径、错误码、原因模糊匹配 */
+      query?: string;
+      /** 错误 ID（请求 ID），精确匹配 */
+      request_id?: string;
+      /** 排序方式 */
+      sort?: "created_desc" | "created_asc";
+      /** 状态分类 */
+      status_class?: "5xx" | "stream";
+      /** 用户ID */
+      user_id?: number;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = ErrorLogListResponseDoc;
   }
 
   /**
@@ -7918,17 +8201,17 @@ export namespace Admin {
   }
 
   /**
-   * @description include_empty=true 时同时重试提取无文本的 empty 文件，适用于更换 OCR 引擎后
+   * @description 为尚未索引、失效、失败及停滞的文件补建向量，已就绪的文件不会重建。已有文本的文件直接向量化；处理失败或排队停滞的文件重新提取后再向量化；include_empty=true 时无文本文件也重新提取，适用于更换 OCR 引擎后
    * @tags admin/settings
    * @name SettingsEmbeddingReindexCreate
-   * @summary 触发向量重建（重索引所有 stale/failed 文件）
+   * @summary 补建向量索引
    * @request POST:/admin/settings/embedding/reindex
    * @secure
    */
   export namespace SettingsEmbeddingReindexCreate {
     export type RequestParams = {};
     export type RequestQuery = {
-      /** 是否包含 empty 终态文件 */
+      /** 是否同时重新提取无文本文件 */
       include_empty?: boolean;
     };
     export type RequestBody = never;
@@ -7966,6 +8249,53 @@ export namespace Admin {
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = EmbeddingIndexStatusResponseDoc;
+  }
+
+  /**
+   * @description 按分组分页列出全平台文件的向量化任务，并返回每个文件当前能否重试
+   * @tags admin/settings
+   * @name SettingsEmbeddingTasksList
+   * @summary 查询全平台向量化任务
+   * @request GET:/admin/settings/embedding/tasks
+   * @secure
+   */
+  export namespace SettingsEmbeddingTasksList {
+    export type RequestParams = {};
+    export type RequestQuery = {
+      /** 任务分组 */
+      bucket:
+        | "ready"
+        | "pending"
+        | "failed"
+        | "stale"
+        | "empty"
+        | "unsupported";
+      /** 页码 */
+      page?: number;
+      /** 每页数量 */
+      page_size?: number;
+      /** 按文件 ID 或文件名搜索 */
+      query?: string;
+    };
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = EmbeddingTaskListResponseDoc;
+  }
+
+  /**
+   * @description 管理员跨用户重试失败、待处理、失效或无文本文件的向量化任务；不可重试的文件在 skipped 中返回原因
+   * @tags admin/settings
+   * @name SettingsEmbeddingTasksRetryCreate
+   * @summary 重试指定文件的向量化任务
+   * @request POST:/admin/settings/embedding/tasks/retry
+   * @secure
+   */
+  export namespace SettingsEmbeddingTasksRetryCreate {
+    export type RequestParams = {};
+    export type RequestQuery = {};
+    export type RequestBody = EmbeddingTaskRetryRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = EmbeddingTaskRetryResponseDoc;
   }
 
   /**
@@ -9714,10 +10044,16 @@ export namespace Conversations {
       id: string;
     };
     export type RequestQuery = {
+      /** 返回该消息 id 之前的 page_size 条消息 */
+      before_id?: number;
       /** 页码（从 1 开始，默认 1） */
       page?: number;
       /** 每页数量（1-1000，默认 20） */
       page_size?: number;
+      /** 为 true 时返回最近的 page_size 条消息 */
+      tail?: boolean;
+      /** summary：已完成消息的思考与工具过程只带摘要，完整内容通过 /messages/{id}/trace 获取 */
+      trace?: "summary";
     };
     export type RequestBody = never;
     export type RequestHeaders = {};
@@ -9821,6 +10157,27 @@ export namespace Conversations {
     export type RequestBody = never;
     export type RequestHeaders = {};
     export type ResponseBody = ConversationUpdateResponseDoc;
+  }
+
+  /**
+   * @description 按块保存 assistant 消息里交互式组件的当前状态快照（只保存与块初始值不同的键）。blocks 以块 id 为键：出现的块整块替换，值为 null 或空对象表示清除，没出现的块保持不变
+   * @tags chat
+   * @name MessagesUiStateUpdate
+   * @summary 保存消息内交互式组件的状态
+   * @request PUT:/conversations/{id}/messages/{message_id}/ui-state
+   * @secure
+   */
+  export namespace MessagesUiStateUpdate {
+    export type RequestParams = {
+      /** 会话 public_id */
+      id: string;
+      /** 消息 public_id */
+      messageId: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = SetMessageUIStateRequest;
+    export type RequestHeaders = {};
+    export type ResponseBody = MessageUIStateResponseDoc;
   }
 
   /**
@@ -11091,6 +11448,25 @@ export namespace Messages {
     export type RequestBody = SetMessageFeedbackRequest;
     export type RequestHeaders = {};
     export type ResponseBody = MessageFeedbackResponseDoc;
+  }
+
+  /**
+   * @description 返回当前用户一条助手消息的完整处理轨迹（思考全文与工具输入输出）；消息列表以 trace=summary 查询时只带摘要
+   * @tags chat
+   * @name TraceList
+   * @summary 查询消息处理轨迹
+   * @request GET:/messages/{id}/trace
+   * @secure
+   */
+  export namespace TraceList {
+    export type RequestParams = {
+      /** 消息 public_id */
+      id: string;
+    };
+    export type RequestQuery = {};
+    export type RequestBody = never;
+    export type RequestHeaders = {};
+    export type ResponseBody = MessageProcessTraceDetailResponseDoc;
   }
 }
 

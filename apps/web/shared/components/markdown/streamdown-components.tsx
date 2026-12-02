@@ -16,21 +16,20 @@ import {
   type ArtifactPreviewKind,
   resolveArtifactPreviewKind,
 } from "@/shared/lib/artifact-preview";
-import {
-  downloadMarkdownImageSource,
-  loadProtectedMarkdownImageBlobURL,
-  resolveMarkdownImageDownloadName,
-  resolveMarkdownImageSource,
-  resolveProtectedMarkdownImageSource,
-} from "@/shared/lib/markdown-image-source";
+import { useImageDisplaySource } from "@/shared/hooks/use-image-display-source";
+import { downloadMarkdownImageSource, resolveMarkdownImageDownloadName } from "@/shared/lib/markdown-image-source";
 import { MarkdownTableStreamingContext } from "./adaptive-markdown-table";
 import { MarkdownFootnotesContext } from "./streamdown-html";
 import { StreamdownCheckIcon, StreamdownCopyIcon } from "./streamdown-icons";
+import { MarkdownMermaidLoading, MarkdownMermaidPendingContext } from "./streamdown-mermaid";
 import { sanitizeHTMLStyle } from "./streamdown-style";
-import { UI_BLOCK_FENCE_LANGUAGE, UIBlockHost } from "./ui-blocks";
+import { UI_WIDGET_FENCE_LANGUAGE } from "@deeix/core";
+import { MarkdownWidgetHost, UI_BLOCK_FENCE_LANGUAGE, UIBlockHost } from "./ui-blocks";
 
 // Fences without a language are treated as plain text: the label shows text as-is, so content isn't wrongly highlighted as Markdown.
 const DEFAULT_CODE_BLOCK_LANGUAGE = "text";
+// remend (streamdown >= 2.7) rewrites a half-streamed image to this sentinel src instead of dropping it.
+const INCOMPLETE_IMAGE_SRC = "streamdown:incomplete-image";
 const CODE_BLOCK_ACTION_BUTTON_CLASSNAME =
   "size-5 cursor-pointer rounded-none p-1 text-muted-foreground transition-all outline-none hover:bg-foreground/[0.04] hover:text-foreground focus-visible:bg-foreground/[0.04] focus-visible:text-foreground focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-50";
 
@@ -73,6 +72,8 @@ export type MarkdownArtifactActions = {
     language: string;
     kind: ArtifactPreviewKind;
   }) => void;
+  // Opens an interactive block of this message in the side panel, by block key.
+  onOpenUIBlock?: (blockKey: string) => void;
 };
 
 type MarkdownParagraphProps = React.HTMLAttributes<HTMLParagraphElement> & {
@@ -503,6 +504,7 @@ function isFootnoteBackrefElement(node: React.ReactNode): boolean {
 
 export function MarkdownCodePre({ children, node: _node, "data-markdown-source-line": sourceLine }: MarkdownCodePreProps) {
   const streaming = React.useContext(MarkdownTableStreamingContext);
+  const mermaidPending = React.useContext(MarkdownMermaidPendingContext);
   const childElement = React.isValidElement<StreamdownCodeChildProps>(children) ? ensureCodeBlockLanguage(children) : null;
   const codeContent = childElement ? getCodeTextFromChild(childElement) : "";
   const language = childElement ? getCodeLanguage(childElement.props.className) : "";
@@ -521,7 +523,29 @@ export function MarkdownCodePre({ children, node: _node, "data-markdown-source-l
     );
   }
 
+  if (language === UI_WIDGET_FENCE_LANGUAGE) {
+    return (
+      <div className="w-full" data-markdown-source-line={sourceLine}>
+        <MarkdownWidgetHost raw={codeContent} streaming={streaming} />
+      </div>
+    );
+  }
+
   const codeBlock = React.cloneElement(childElement, { "data-block": "true" });
+
+  // Only `mermaid` fences become diagrams in Streamdown; `mmd` stays a plain code block.
+  if (language === "mermaid") {
+    return (
+      <div
+        className="relative w-full"
+        data-markdown-mermaid={mermaidPending ? "pending" : ""}
+        data-markdown-source-line={sourceLine}
+      >
+        <MarkdownMermaidLoading />
+        {mermaidPending ? null : codeBlock}
+      </div>
+    );
+  }
 
   return (
     <div className="relative w-full" data-markdown-source-line={sourceLine}>
@@ -670,65 +694,22 @@ export function MarkdownSup({ children, className, node: _node, style, ...props 
 
 export function MarkdownImage({ alt, className, onError, onLoad, src: srcProp, ...props }: MarkdownImageProps) {
   // Markdown rendering only produces string src; Blob src is out of scope.
-  const src = typeof srcProp === "string" ? srcProp : undefined;
+  const incomplete = srcProp === INCOMPLETE_IMAGE_SRC;
+  const src = typeof srcProp === "string" && !incomplete ? srcProp : undefined;
   const t = useTranslations("chat.markdown");
   const insideLink = React.useContext(StreamdownLinkContext);
   const imageActions = React.useContext(MarkdownImageActionsContext);
-  const [loaded, setLoaded] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
   const [previewOpen, setPreviewOpen] = React.useState(false);
-  const resolvedSrc = React.useMemo(() => (src ? resolveMarkdownImageSource(src) : ""), [src]);
-  const protectedSrc = React.useMemo(() => (src ? resolveProtectedMarkdownImageSource(src) : null), [src]);
-  const [displaySrc, setDisplaySrc] = React.useState(() => (protectedSrc ? "" : resolvedSrc));
-
-  React.useEffect(() => {
-    setLoaded(false);
-    setFailed(false);
-    if (!src) {
-      setDisplaySrc("");
-      return undefined;
-    }
-
-    if (!protectedSrc) {
-      setDisplaySrc(resolvedSrc);
-      return undefined;
-    }
-    setDisplaySrc("");
-
-    const controller = new AbortController();
-    let blobURL = "";
-    let active = true;
-    void loadProtectedMarkdownImageBlobURL(protectedSrc, controller.signal)
-      .then((nextBlobURL) => {
-        blobURL = nextBlobURL;
-        if (active) {
-          setFailed(false);
-          setDisplaySrc(blobURL);
-        } else {
-          URL.revokeObjectURL(blobURL);
-        }
-      })
-      .catch((error: unknown) => {
-        if (error instanceof DOMException && error.name === "AbortError") {
-          return;
-        }
-        setDisplaySrc("");
-        setFailed(true);
-      });
-
-    return () => {
-      active = false;
-      controller.abort();
-      if (blobURL) {
-        URL.revokeObjectURL(blobURL);
-      }
-    };
-  }, [protectedSrc, resolvedSrc, src]);
+  const { displaySrc, resolvedSrc, protectedSrc, fetchFailed } = useImageDisplaySource(src);
+  // Keyed by the src they belong to, so a new src starts out neither loaded nor failed.
+  const [loadedSrc, setLoadedSrc] = React.useState("");
+  const [erroredSrc, setErroredSrc] = React.useState("");
+  const loaded = Boolean(displaySrc) && loadedSrc === displaySrc;
+  const failed = fetchFailed || (Boolean(displaySrc) && erroredSrc === displaySrc);
 
   const handleLoad = React.useCallback(
     (event: React.SyntheticEvent<HTMLImageElement>) => {
-      setLoaded(true);
-      setFailed(false);
+      setLoadedSrc(event.currentTarget.getAttribute("src") ?? "");
       onLoad?.(event);
     },
     [onLoad],
@@ -736,8 +717,7 @@ export function MarkdownImage({ alt, className, onError, onLoad, src: srcProp, .
 
   const handleError = React.useCallback(
     (event: React.SyntheticEvent<HTMLImageElement>) => {
-      setLoaded(false);
-      setFailed(true);
+      setErroredSrc(event.currentTarget.getAttribute("src") ?? "");
       onError?.(event);
     },
     [onError],
@@ -762,6 +742,18 @@ export function MarkdownImage({ alt, className, onError, onLoad, src: srcProp, .
 
   const canUseImageActions = !insideLink && !failed && Boolean(displaySrc);
   const canEditImage = Boolean(src && imageActions?.onEditImage && (imageActions.canEditImage?.(src) ?? true));
+
+  if (incomplete) {
+    return (
+      <span
+        className={cn("group relative my-4 block w-fit max-w-full sm:max-w-[32rem]", className)}
+        data-incomplete="true"
+        data-streamdown="image-wrapper"
+      >
+        <span className="block min-h-28 min-w-48 animate-pulse rounded-xl border border-border/60 bg-muted/20 sm:min-w-80" />
+      </span>
+    );
+  }
 
   if (!src) {
     return null;
